@@ -32,8 +32,6 @@ class RocketLeagueTAS final : public BakkesMod::Plugin::BakkesModPlugin,
 public:
 	void onLoad() override {
 		RefreshSavedShots();
-		if (gameWrapper->IsInGame())
-			gameWrapper->Execute([this](GameWrapper*) { ApplySelectedSpeed(); });
 		cvarManager->registerNotifier("rltas_new", [this](std::vector<std::string> args) {
 			if (args.size() < 2) {
 				Log("Usage: rltas_new <shot name>");
@@ -128,7 +126,7 @@ public:
 		ImGui::Text("Status: %s", phaseLabel);
 		ImGui::Text("Saved input frames: %zu", shot_.GetSavedFrameCount());
 		ImGui::Text("Candidate frames: %zu", shot_.GetCandidateFrameCount());
-		ImGui::Text("Speed points in shot: %zu", shot_.GetSpeedMarkerCount());
+		ImGui::Text("Ball multiplier points in shot: %zu", shot_.GetSpeedMarkerCount());
 		bool autoPlay = autoPlayNearStart_.load();
 		if (ImGui::Checkbox("Auto-play when near TAS start", &autoPlay)) {
 			autoPlayNearStart_.store(autoPlay);
@@ -144,25 +142,18 @@ public:
 		if (autoPlayNearStart_.load())
 			ImGui::TextUnformatted(autoPlayQueued_.load() ? "Auto-play: starting..." :
 				autoPlayTriggered_.load() ? "Auto-play: triggered" : "Auto-play: waiting for start positions");
-		float speed = playbackSpeed_.load();
-		if (ImGui::SliderFloat("Game speed", &speed, 0.10f, 2.0f, "%.2fx")) {
-			playbackSpeed_.store(speed);
-			speedNeedsApply_.store(true);
-			const auto phaseAtEdit = shot_.GetPhase();
-			if (phaseAtEdit == rltas::Phase::Playing || phaseAtEdit == rltas::Phase::Recording) {
-				pendingSpeedValue_.store(speed);
-				pendingSpeedMarker_.store(true);
-			}
-			gameWrapper->Execute([this](GameWrapper*) { ApplySelectedSpeed(); });
-		}
 		float hitMultiplier = ballHitMultiplier_.load();
 		if (ImGui::SliderFloat("Ball hit speed multiplier", &hitMultiplier, 1.0f, 5.0f, "%.1fx")) {
 			hitMultiplier = std::round(hitMultiplier * 10.0f) / 10.0f;
 			ballHitMultiplier_.store(hitMultiplier);
+			const auto phaseAtEdit = shot_.GetPhase();
+			if (phaseAtEdit == rltas::Phase::Playing || phaseAtEdit == rltas::Phase::Recording) {
+				pendingBallMultiplierValue_.store(hitMultiplier);
+				pendingBallMultiplierMarker_.store(true);
+			}
+			gameWrapper->Execute([this](GameWrapper*) { ApplyBallSpeedCap(); });
 		}
-		ImGui::TextWrapped("Changing Game speed during TAS recording or playback adds a speed point at the current position.");
-		ImGui::Text("Server speed: %.2fx", actualGameSpeed_.load());
-		ImGui::Text("Shot start speed: %.2fx", shotStartSpeed_.load());
+		ImGui::TextWrapped("Changing the ball hit multiplier during TAS recording or playback adds a point at the current input frame.");
 		if (ImGui::BeginCombo("Saved TAS", selectedShot_.empty() ? "Choose a saved TAS" : selectedShot_.c_str())) {
 			for (const auto& file : savedShotFiles_) {
 				const std::string label = file.stem().string();
@@ -282,25 +273,12 @@ private:
 		}
 		if (!shot_.Start())
 			return false;
-		// Every retry starts at the shot's recorded speed, so speed points are
-		// meaningful even when the last attempt or UI edit left another speed set.
-		playbackSpeed_.store(shotStartSpeed_.load());
-		speedNeedsApply_.store(true);
-		pendingSpeedMarker_.store(false);
-		ApplySelectedSpeed();
+		// Retry from the recorded ball-hit multiplier baseline.
+		ballHitMultiplier_.store(shotStartBallHitMultiplier_.load());
+		pendingBallMultiplierMarker_.store(false);
+		ApplyBallSpeedCap();
 		breakArmed_.store(false);
 		return true;
-	}
-
-	void ApplySelectedSpeed() {
-		if (gameWrapper && gameWrapper->IsInGame()) {
-			ServerWrapper server = gameWrapper->GetGameEventAsServer();
-			if (server.memory_address == 0)
-				return;
-			server.SetGameSpeed(playbackSpeed_.load());
-			actualGameSpeed_.store(server.GetGameSpeed());
-			speedNeedsApply_.store(false);
-		}
 	}
 
 	void StopAttempt() {
@@ -320,7 +298,7 @@ private:
 		}
 		ballSnapshot_ = ball.GetRBState();
 		carSnapshot_ = car.GetRBState();
-		shotStartSpeed_.store(playbackSpeed_.load());
+		shotStartBallHitMultiplier_.store(ballHitMultiplier_.load());
 		CaptureBallSpeedCap(ball);
 		hasStartSnapshot_ = true;
 		rltas::ShotMetadata metadata;
@@ -360,7 +338,7 @@ private:
 		out << f.throttle << ' ' << f.steer << ' ' << f.pitch << ' ' << f.yaw << ' ' << f.roll << ' '
 			<< f.dodgeForward << ' ' << f.dodgeStrafe << ' ' << f.handbrake << ' ' << f.jump << ' '
 			<< f.boost << ' ' << f.holdingBoost << ' ' << f.jumped << ' '
-			<< f.speedChange << ' ' << f.gameSpeed << '\n';
+			<< f.ballMultiplierChange << ' ' << f.ballHitMultiplier << '\n';
 	}
 
 	static bool ReadInputFrame(std::istream& in, rltas::InputFrame& f, int version) {
@@ -372,7 +350,14 @@ private:
 		// so existing shots remain loadable.
 		unsigned long legacyFlipMarker = 0;
 		if ((version == 2 || version == 3) && !(in >> legacyFlipMarker)) return false;
-		if (version >= 3 && !(in >> f.speedChange >> f.gameSpeed)) return false;
+		if (version >= 3 && version <= 5) {
+			// Versions 3–5 stored game-speed markers. Consume but ignore them;
+			// game-speed control has been removed from the plugin.
+			bool legacySpeedChange = false;
+			float legacyGameSpeed = 1.0f;
+			if (!(in >> legacySpeedChange >> legacyGameSpeed)) return false;
+		}
+		if (version >= 6 && !(in >> f.ballMultiplierChange >> f.ballHitMultiplier)) return false;
 		return true;
 	}
 
@@ -425,9 +410,9 @@ private:
 			return false;
 		}
 		const auto frames = shot_.GetSavedFrames();
-		out << "RLTAS 5\n" << std::quoted(name) << '\n'
+		out << "RLTAS 6\n" << std::quoted(name) << '\n'
 			<< std::setprecision(std::numeric_limits<float>::max_digits10)
-			<< shotStartSpeed_.load() << '\n';
+			<< shotStartBallHitMultiplier_.load() << '\n';
 		WritePhysicsState(out, carSnapshot_);
 		WritePhysicsState(out, ballSnapshot_);
 		out << frames.size() << '\n';
@@ -453,15 +438,18 @@ private:
 		std::string name;
 		RBState carState{}, ballState{};
 		std::size_t frameCount = 0;
-		float shotStartSpeed = 1.0f;
-		if (!(in >> magic >> version) || magic != "RLTAS" || version < 1 || version > 5 || !(in >> std::quoted(name)) ||
-			(version >= 5 && !(in >> shotStartSpeed)) ||
+		float shotStartBallHitMultiplier = 1.0f;
+		float legacyShotStartSpeed = 1.0f;
+		if (!(in >> magic >> version) || magic != "RLTAS" || version < 1 || version > 6 || !(in >> std::quoted(name)) ||
+			(version >= 6 && !(in >> shotStartBallHitMultiplier)) ||
+			(version == 5 && !(in >> legacyShotStartSpeed)) ||
 			!ReadPhysicsState(in, carState) || !ReadPhysicsState(in, ballState) || !(in >> frameCount) || frameCount > 10000000) {
 			Log("That TAS file is invalid or unsupported.");
 			return;
 		}
-		if (!std::isfinite(shotStartSpeed)) {
-			Log("That TAS file has an invalid starting speed.");
+		if (!std::isfinite(shotStartBallHitMultiplier) || shotStartBallHitMultiplier < 1.0f || shotStartBallHitMultiplier > 5.0f ||
+			!std::isfinite(legacyShotStartSpeed)) {
+			Log("That TAS file has an invalid starting multiplier.");
 			return;
 		}
 		std::vector<rltas::InputFrame> frames(frameCount);
@@ -470,10 +458,16 @@ private:
 				Log("That TAS file is incomplete or damaged.");
 				return;
 			}
+			if (frame.ballMultiplierChange && (!std::isfinite(frame.ballHitMultiplier) ||
+				frame.ballHitMultiplier < 1.0f || frame.ballHitMultiplier > 5.0f)) {
+				Log("That TAS file has an invalid ball hit multiplier point.");
+				return;
+			}
 		}
 		carSnapshot_ = carState;
 		ballSnapshot_ = ballState;
-		shotStartSpeed_.store(std::clamp(shotStartSpeed, 0.10f, 2.0f));
+		shotStartBallHitMultiplier_.store(std::clamp(shotStartBallHitMultiplier, 1.0f, 5.0f));
+		ballHitMultiplier_.store(shotStartBallHitMultiplier_.load());
 		hasStartSnapshot_ = true;
 		rltas::ShotMetadata metadata;
 		metadata.name = name;
@@ -528,24 +522,12 @@ private:
 		if (localCar.memory_address == 0 || car.memory_address != localCar.memory_address)
 			return;
 		CheckAutoPlayStart(car);
-		if (speedNeedsApply_.load()) {
-			ApplySelectedSpeed();
-		} else if (++speedCheckCounter_ >= 30) {
-			speedCheckCounter_ = 0;
-			ServerWrapper server = gameWrapper->GetGameEventAsServer();
-			if (server.memory_address != 0) {
-				actualGameSpeed_.store(server.GetGameSpeed());
-				if (std::abs(server.GetGameSpeed() - playbackSpeed_.load()) > 0.01f)
-					ApplySelectedSpeed();
-			}
-		}
-
 		auto* controllerInput = static_cast<ControllerInput*>(params);
 		rltas::InputFrame liveInput = FromControllerInput(*controllerInput);
 		const auto phaseBeforeInput = shot_.GetPhase();
 		const bool isPlaying = phaseBeforeInput == rltas::Phase::Playing;
-		const bool insertSpeedPoint = pendingSpeedMarker_.exchange(false);
-		const float markedSpeed = pendingSpeedValue_.load();
+		const bool insertBallMultiplierPoint = pendingBallMultiplierMarker_.exchange(false);
+		const float markedBallMultiplier = pendingBallMultiplierValue_.load();
 		bool breakPlayback = false;
 		if (isPlaying && breakOnInput_.load()) {
 			if (!breakArmed_.load()) {
@@ -556,15 +538,15 @@ private:
 			}
 		}
 
-		bool savedSpeedPoint = false;
+		bool savedBallMultiplierPoint = false;
 		const rltas::InputFrame output = shot_.ProcessInput(
-			liveInput, breakPlayback, insertSpeedPoint, markedSpeed, &savedSpeedPoint);
-		if (savedSpeedPoint)
+			liveInput, breakPlayback, insertBallMultiplierPoint, markedBallMultiplier, &savedBallMultiplierPoint);
+		if (savedBallMultiplierPoint)
 			SaveCurrentShot();
-		if (output.speedChange) {
-			playbackSpeed_.store(output.gameSpeed);
-			ApplySelectedSpeed();
-			Log("Applying TAS speed point: " + std::to_string(output.gameSpeed) + "x");
+		if (output.ballMultiplierChange) {
+			ballHitMultiplier_.store(output.ballHitMultiplier);
+			ApplyBallSpeedCap();
+			Log("Applying TAS ball hit multiplier: " + std::to_string(output.ballHitMultiplier) + "x");
 		}
 		*controllerInput = ToControllerInput(output);
 
@@ -590,6 +572,9 @@ private:
 		if (ball.memory_address == 0)
 			return;
 		CaptureBallSpeedCap(ball);
+		// Raise the speed cap before collision resolution so the game's normal
+		// collision step does not clamp away the extra velocity first.
+		ApplyBallSpeedCap();
 		pendingHitBallAddress_ = ball.memory_address;
 		ballVelocityBeforeHit_ = ball.GetVelocity();
 		pendingLocalBallHit_ = true;
@@ -677,14 +662,10 @@ private:
 	std::atomic<bool> autoPlayTriggered_{false};
 	std::atomic<float> autoPlayCarDistance_{75.0f};
 	std::atomic<float> autoPlayBallDistance_{75.0f};
-	std::atomic<float> playbackSpeed_{1.0f};
-	std::atomic<float> shotStartSpeed_{1.0f};
-	std::atomic<float> pendingSpeedValue_{1.0f};
-	std::atomic<float> actualGameSpeed_{1.0f};
+	std::atomic<float> shotStartBallHitMultiplier_{1.0f};
+	std::atomic<float> pendingBallMultiplierValue_{1.0f};
 	std::atomic<float> ballHitMultiplier_{1.0f};
-	std::atomic<bool> speedNeedsApply_{true};
-	std::atomic<bool> pendingSpeedMarker_{false};
-	unsigned int speedCheckCounter_ = 0;
+	std::atomic<bool> pendingBallMultiplierMarker_{false};
 	Vector ballVelocityBeforeHit_{};
 	std::uintptr_t pendingHitBallAddress_ = 0;
 	std::uintptr_t baseBallMaxSpeedBallAddress_ = 0;

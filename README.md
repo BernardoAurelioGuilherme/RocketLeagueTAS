@@ -20,15 +20,13 @@ BakkesMod:
 
 - Record, play, stop, update, and retry shot attempts from frame zero.
 - Save and select named shots in the plugin menu; shot files use the `.rltas`
-  format (version 5; versions 1–4 remain loadable).
+  format (version 6; versions 1–5 remain loadable).
 - Restore the starting car and ball state for repeatable attempts.
-- Change game speed from 0.10x to 2.00x, including while a shot is playing or
-  recording.
-- Insert game-speed changes into a shot while recording or playing. A queued
-  change is saved at the next input frame and reproduced during playback. Each
-  shot remembers its starting speed, which is restored on every retry.
 - Scale local car velocity changes on ball contact from 1.0x to 5.0x, in 0.1x
-  steps.
+  steps. The multiplier applies immediately and its maximum ball speed cap is
+  raised to match.
+- Change the ball hit multiplier while recording or playing; the value is
+  stored at the current TAS input frame and restored on retries.
 - Host or join a basic LAN match from the separate RocketLeagueTASLAN settings
   entry. Friends outside your local network can join using the host's VPN IP;
   VPN setup remains external to the plugin.
@@ -66,17 +64,17 @@ artifacts expire after 14 days.
 
 Create a shot in the desired starting setup, then record and refine it with
 Play, Stop, and Update. Each retry begins at the first frame. Stopping stages a
-candidate attempt; Update commits it. A speed change made during a shot is
-queued for the next input frame and stored with that frame.
+candidate attempt; Update commits it. A ball hit multiplier change made during
+a shot is queued for the next input frame and stored with that frame.
 
 ## Project status
 
 This is an early release. The built-in LAN host/join panel is being brought into
 the plugin bundle to avoid requiring Rocket Plugin, and its host settings,
 selected arena/mode, bot spawning, and joining still need in-game validation.
-The speed-point change was also just corrected to attach the selected speed to
-the next input frame; please verify it in your LAN setup. Physics and timing
-can vary with map, game version, host, and match settings.
+Ball hit scaling and its saved TAS multiplier points should be verified in your
+LAN setup. Physics and timing can vary with map, game version, host, and match
+settings.
 
 ## Copyright and reuse
 

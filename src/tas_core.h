@@ -23,8 +23,8 @@ struct InputFrame {
 	bool boost = false;
 	bool holdingBoost = false;
 	bool jumped = false;
-	bool speedChange = false;
-	float gameSpeed = 1.0f;
+	bool ballMultiplierChange = false;
+	float ballHitMultiplier = 1.0f;
 };
 
 struct ShotMetadata {
@@ -89,37 +89,37 @@ public:
 	// wins; when `breakPlayback` is true, the player's current frame begins a new
 	// candidate segment. When the committed sequence ends, recording continues.
 	InputFrame ProcessInput(const InputFrame& liveInput, bool breakPlayback = false,
-		bool insertSpeedPoint = false, float speedPoint = 1.0f,
-		bool* savedSpeedPoint = nullptr) {
+		bool insertBallMultiplierPoint = false, float multiplierPoint = 1.0f,
+	bool* savedBallMultiplierPoint = nullptr) {
 		std::lock_guard<std::mutex> lock(mutex_);
-		if (savedSpeedPoint)
-			*savedSpeedPoint = false;
+		if (savedBallMultiplierPoint)
+			*savedBallMultiplierPoint = false;
 		if (phase_ == Phase::Playing) {
 			if (breakPlayback || cursor_ >= frames_.size()) {
 				phase_ = Phase::Recording;
 				InputFrame recorded = liveInput;
-				if (insertSpeedPoint) {
-					recorded.speedChange = true;
-					recorded.gameSpeed = speedPoint;
+				if (insertBallMultiplierPoint) {
+					recorded.ballMultiplierChange = true;
+					recorded.ballHitMultiplier = multiplierPoint;
 				}
 				candidate_.push_back(recorded);
 				return recorded;
 			}
 			InputFrame& frame = frames_[cursor_++];
-			if (insertSpeedPoint) {
-				frame.speedChange = true;
-				frame.gameSpeed = speedPoint;
-				if (savedSpeedPoint)
-					*savedSpeedPoint = true;
+			if (insertBallMultiplierPoint) {
+				frame.ballMultiplierChange = true;
+				frame.ballHitMultiplier = multiplierPoint;
+				if (savedBallMultiplierPoint)
+					*savedBallMultiplierPoint = true;
 			}
 			return frame;
 		}
 
 		if (phase_ == Phase::Recording) {
 			InputFrame recorded = liveInput;
-			if (insertSpeedPoint) {
-				recorded.speedChange = true;
-				recorded.gameSpeed = speedPoint;
+			if (insertBallMultiplierPoint) {
+				recorded.ballMultiplierChange = true;
+				recorded.ballHitMultiplier = multiplierPoint;
 			}
 			candidate_.push_back(recorded);
 			return recorded;
@@ -151,8 +151,8 @@ public:
 	std::size_t GetSpeedMarkerCount() const {
 		std::lock_guard<std::mutex> lock(mutex_);
 		std::size_t count = 0;
-		for (const auto& frame : frames_) count += frame.speedChange ? 1 : 0;
-		for (const auto& frame : candidate_) count += frame.speedChange ? 1 : 0;
+		for (const auto& frame : frames_) count += frame.ballMultiplierChange ? 1 : 0;
+		for (const auto& frame : candidate_) count += frame.ballMultiplierChange ? 1 : 0;
 		return count;
 	}
 	std::vector<InputFrame> GetSavedFrames() const {

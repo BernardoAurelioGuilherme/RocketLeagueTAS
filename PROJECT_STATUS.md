@@ -10,11 +10,9 @@ RocketLeagueTAS is a two-plugin BakkesMod bundle for building and replaying car-
 - Update commits the candidate input segment and saves a `.rltas` file.
 - Saved TAS dropdown, Load TAS, and Refresh list controls.
 - TAS files are stored in BakkesMod's data folder at `RocketLeagueTAS/shots`.
-- Global game speed control (0.10x to 2.00x), applied outside TAS attempts and periodically enforced through `ServerWrapper::SetGameSpeed`.
-- Changing the Game speed slider during recording or playback queues a speed point that is attached atomically to the next input frame. Playback speed points save immediately; recording speed points save with Stop and Update. The HUD reports the speed-point count.
-- Each shot stores its starting game speed and restores it at the beginning of every retry, so speed points are replayed from a known baseline.
 - Ball hit speed multiplier slider from 1.0x to 5.0x in 0.1 increments. It scales the local car's velocity change to the ball on contact and raises the ball max linear speed to match.
-- `.rltas` format version 5 stores the shot starting speed and speed markers. Versions 1–4 remain loadable; legacy flip-reset markers are ignored.
+- Changing the ball hit multiplier during recording or playback queues a point on the next input frame. Playback points save immediately; recording points save with Stop and Update.
+- `.rltas` format version 6 stores the shot starting ball-hit multiplier and multiplier markers. Versions 1–5 remain loadable; their old game-speed markers are ignored and legacy flip-reset markers are ignored.
 - The project now builds two separate BakkesMod entries: `RocketLeagueTAS` for shot TAS controls and `RocketLeagueTASLAN` for basic match hosting/joining.
 - The initial LAN panel supports standard arenas, Soccar/Hoops/Snow Day/Rumble/Dropshot, bot difficulty tags, player slots, and direct IP/port joining. VPN setup is external; friends should enter the host's VPN address.
 - Other future functions are not implemented yet.
@@ -36,10 +34,9 @@ RocketLeagueTAS is a two-plugin BakkesMod bundle for building and replaying car-
 5. Record a segment, stop it, then use Stop and Update to commit and save.
 6. Move the car and ball, select the shot from Saved TAS, click Load TAS, then Play / Record.
 7. Check whether the car and ball return to their recorded states and whether playback behaves as expected in the LAN match.
-8. Change Game speed and verify it applies even while no TAS attempt is active.
-9. Set Ball hit speed multiplier to 1.2x, hit a still ball with a repeatable touch, and compare its outgoing speed with 1.0x. Then try 5.0x and confirm the ball remains controllable.
-10. During recording or playback, change Game speed; verify the speed-point counter increments and the change repeats on playback.
-11. Report any issues before adding other features.
+8. Set Ball hit speed multiplier to 1.2x and repeatedly hit a still ball with comparable touches; confirm every hit gets scaled. Then try 5.0x and confirm the ball remains controllable.
+9. During recording or playback, change the ball hit multiplier; verify the multiplier-point counter increments and the change repeats on playback.
+10. Report any issues before adding other features.
 
 ## Repository
 
