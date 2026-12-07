@@ -134,14 +134,17 @@ public:
 			autoPlayTriggered_.store(false);
 		}
 		float carStartDistance = autoPlayCarDistance_.load();
-		if (ImGui::SliderFloat("Car start distance", &carStartDistance, 25.0f, 300.0f, "%.0f uu"))
+		if (ImGui::SliderFloat("Car start distance", &carStartDistance, 50.0f, 1200.0f, "%.0f uu"))
 			autoPlayCarDistance_.store(carStartDistance);
 		float ballStartDistance = autoPlayBallDistance_.load();
-		if (ImGui::SliderFloat("Ball start distance", &ballStartDistance, 25.0f, 300.0f, "%.0f uu"))
+		if (ImGui::SliderFloat("Ball start distance", &ballStartDistance, 50.0f, 1200.0f, "%.0f uu"))
 			autoPlayBallDistance_.store(ballStartDistance);
-		if (autoPlayNearStart_.load())
+		if (autoPlayNearStart_.load()) {
 			ImGui::TextUnformatted(autoPlayQueued_.load() ? "Auto-play: starting..." :
 				autoPlayTriggered_.load() ? "Auto-play: triggered" : "Auto-play: waiting for start positions");
+			ImGui::Text("Current distance — car: %.0f uu, ball: %.0f uu",
+				autoPlayCurrentCarDistance_.load(), autoPlayCurrentBallDistance_.load());
+		}
 		float hitMultiplier = ballHitMultiplier_.load();
 		if (ImGui::SliderFloat("Ball hit speed multiplier", &hitMultiplier, 1.0f, 5.0f, "%.1fx")) {
 			hitMultiplier = std::round(hitMultiplier * 10.0f) / 10.0f;
@@ -497,8 +500,11 @@ private:
 			return;
 		const Vector carPosition = car.GetLocation();
 		const Vector ballPosition = ball.GetLocation();
-		if (Distance(carPosition, carSnapshot_.Location) > autoPlayCarDistance_.load() ||
-			Distance(ballPosition, ballSnapshot_.Location) > autoPlayBallDistance_.load())
+		const float carDistance = Distance(carPosition, carSnapshot_.Location);
+		const float ballDistance = Distance(ballPosition, ballSnapshot_.Location);
+		autoPlayCurrentCarDistance_.store(carDistance);
+		autoPlayCurrentBallDistance_.store(ballDistance);
+		if (carDistance > autoPlayCarDistance_.load() || ballDistance > autoPlayBallDistance_.load())
 			return;
 		bool expected = false;
 		if (!autoPlayQueued_.compare_exchange_strong(expected, true))
@@ -660,8 +666,10 @@ private:
 	std::atomic<bool> autoPlayNearStart_{false};
 	std::atomic<bool> autoPlayQueued_{false};
 	std::atomic<bool> autoPlayTriggered_{false};
-	std::atomic<float> autoPlayCarDistance_{75.0f};
-	std::atomic<float> autoPlayBallDistance_{75.0f};
+	std::atomic<float> autoPlayCarDistance_{300.0f};
+	std::atomic<float> autoPlayBallDistance_{300.0f};
+	std::atomic<float> autoPlayCurrentCarDistance_{0.0f};
+	std::atomic<float> autoPlayCurrentBallDistance_{0.0f};
 	std::atomic<float> shotStartBallHitMultiplier_{1.0f};
 	std::atomic<float> pendingBallMultiplierValue_{1.0f};
 	std::atomic<float> ballHitMultiplier_{1.0f};
