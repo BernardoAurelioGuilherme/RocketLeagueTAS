@@ -12,6 +12,7 @@
 #include "bakkesmod/plugin/PluginSettingsWindow.h"
 #include "bakkesmod/wrappers/GameObject/CarWrapper.h"
 #include "bakkesmod/wrappers/GameObject/BallWrapper.h"
+#include "bakkesmod/wrappers/canvaswrapper.h"
 #include "tas_core.h"
 #include "imgui.h"
 
@@ -86,6 +87,11 @@ public:
 		gameWrapper->HookEventWithCallerPost<CarWrapper>(
 			"Function TAGame.Car_TA.OnHitBall",
 			[this](CarWrapper car, void* params, std::string) { OnLocalBallHitPost(car, params); });
+		const std::weak_ptr<int> drawableLifetime = drawableLifetime_;
+		gameWrapper->RegisterDrawable([this, drawableLifetime](CanvasWrapper canvas) {
+			if (!drawableLifetime.expired())
+				DrawAutoPlayTargets(canvas);
+		});
 	}
 
 	void onUnload() override {
@@ -94,6 +100,7 @@ public:
 			gameWrapper->UnhookEvent("Function TAGame.Car_TA.OnHitBall");
 			RestoreBallSpeedCap();
 		}
+		drawableLifetime_.reset();
 		shot_.Stop();
 	}
 
@@ -205,6 +212,35 @@ public:
 	}
 
 private:
+	void DrawStartMarker(CanvasWrapper& canvas, const Vector& position, const char* label,
+		unsigned char red, unsigned char green, unsigned char blue) {
+		const Vector2F screen = canvas.ProjectF(Vector(position.X, position.Y, position.Z + 25.0f));
+		const Vector2 size = canvas.GetSize();
+		if (screen.X < 20.0f || screen.Y < 20.0f || screen.X > size.X - 20.0f || screen.Y > size.Y - 20.0f)
+			return;
+		canvas.SetColor(red, green, blue, 240);
+		constexpr float radius = 13.0f;
+		constexpr int segments = 16;
+		for (int i = 0; i < segments; ++i) {
+			const float a0 = (2.0f * 3.14159265f * i) / segments;
+			const float a1 = (2.0f * 3.14159265f * (i + 1)) / segments;
+			canvas.DrawLine(Vector2F{screen.X + std::cos(a0) * radius, screen.Y + std::sin(a0) * radius},
+				Vector2F{screen.X + std::cos(a1) * radius, screen.Y + std::sin(a1) * radius}, 2.0f);
+		}
+		canvas.DrawLine(Vector2F{screen.X - 4.0f, screen.Y}, Vector2F{screen.X + 4.0f, screen.Y}, 2.0f);
+		canvas.DrawLine(Vector2F{screen.X, screen.Y - 4.0f}, Vector2F{screen.X, screen.Y + 4.0f}, 2.0f);
+		canvas.SetPosition(Vector2F{screen.X + 16.0f, screen.Y - 10.0f});
+		canvas.DrawString(label, 1.0f, 1.0f, true);
+	}
+
+	void DrawAutoPlayTargets(CanvasWrapper canvas) {
+		if (!autoPlayNearStart_.load() || !hasStartSnapshot_ || !gameWrapper || !gameWrapper->IsInGame() ||
+			shot_.GetSavedFrameCount() == 0 || shot_.GetPhase() == rltas::Phase::Playing)
+			return;
+		DrawStartMarker(canvas, carSnapshot_.Location, "CAR START", 60, 220, 255);
+		DrawStartMarker(canvas, ballSnapshot_.Location, "BALL START", 255, 200, 60);
+	}
+
 	static rltas::InputFrame FromControllerInput(const ControllerInput& input) {
 		rltas::InputFrame frame;
 		frame.throttle = input.Throttle;
@@ -661,6 +697,7 @@ private:
 	std::vector<std::filesystem::path> savedShotFiles_;
 	std::string selectedShot_;
 	std::array<char, 128> shotName_{};
+	std::shared_ptr<int> drawableLifetime_ = std::make_shared<int>(0);
 	std::atomic<bool> breakOnInput_{true};
 	std::atomic<bool> breakArmed_{false};
 	std::atomic<bool> autoPlayNearStart_{false};
