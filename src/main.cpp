@@ -129,6 +129,21 @@ public:
 		ImGui::Text("Saved input frames: %zu", shot_.GetSavedFrameCount());
 		ImGui::Text("Candidate frames: %zu", shot_.GetCandidateFrameCount());
 		ImGui::Text("Speed points in shot: %zu", shot_.GetSpeedMarkerCount());
+		bool autoPlay = autoPlayNearStart_.load();
+		if (ImGui::Checkbox("Auto-play when near TAS start", &autoPlay)) {
+			autoPlayNearStart_.store(autoPlay);
+			autoPlayQueued_.store(false);
+			autoPlayTriggered_.store(false);
+		}
+		float carStartDistance = autoPlayCarDistance_.load();
+		if (ImGui::SliderFloat("Car start distance", &carStartDistance, 25.0f, 300.0f, "%.0f uu"))
+			autoPlayCarDistance_.store(carStartDistance);
+		float ballStartDistance = autoPlayBallDistance_.load();
+		if (ImGui::SliderFloat("Ball start distance", &ballStartDistance, 25.0f, 300.0f, "%.0f uu"))
+			autoPlayBallDistance_.store(ballStartDistance);
+		if (autoPlayNearStart_.load())
+			ImGui::TextUnformatted(autoPlayQueued_.load() ? "Auto-play: starting..." :
+				autoPlayTriggered_.load() ? "Auto-play: triggered" : "Auto-play: waiting for start positions");
 		float speed = playbackSpeed_.load();
 		if (ImGui::SliderFloat("Game speed", &speed, 0.10f, 2.0f, "%.2fx")) {
 			playbackSpeed_.store(speed);
@@ -463,7 +478,46 @@ private:
 		rltas::ShotMetadata metadata;
 		metadata.name = name;
 		shot_.LoadShot(std::move(metadata), std::move(frames));
+		autoPlayQueued_.store(false);
+		autoPlayTriggered_.store(false);
 		Log("Loaded TAS: " + name);
+	}
+
+	static float Distance(const Vector& a, const Vector& b) {
+		const float x = a.X - b.X;
+		const float y = a.Y - b.Y;
+		const float z = a.Z - b.Z;
+		return std::sqrt(x * x + y * y + z * z);
+	}
+
+	void CheckAutoPlayStart(CarWrapper car) {
+		if (!autoPlayNearStart_.load() || autoPlayTriggered_.load() || autoPlayQueued_.load() ||
+			shot_.GetSavedFrameCount() == 0)
+			return;
+		const auto phase = shot_.GetPhase();
+		if (phase == rltas::Phase::Playing || phase == rltas::Phase::Recording ||
+			phase == rltas::Phase::Stopped || !hasStartSnapshot_)
+			return;
+		BallWrapper ball = gameWrapper->GetGameEventAsServer().GetBall();
+		if (ball.memory_address == 0)
+			return;
+		const Vector carPosition = car.GetLocation();
+		const Vector ballPosition = ball.GetLocation();
+		if (Distance(carPosition, carSnapshot_.Location) > autoPlayCarDistance_.load() ||
+			Distance(ballPosition, ballSnapshot_.Location) > autoPlayBallDistance_.load())
+			return;
+		bool expected = false;
+		if (!autoPlayQueued_.compare_exchange_strong(expected, true))
+			return;
+		gameWrapper->Execute([this](GameWrapper*) {
+			if (!autoPlayNearStart_.load() || shot_.GetSavedFrameCount() == 0 || !StartAttempt()) {
+				autoPlayQueued_.store(false);
+				return;
+			}
+			autoPlayTriggered_.store(true);
+			autoPlayQueued_.store(false);
+			Log("Auto-play triggered: restored the TAS car and ball start states.");
+		});
 	}
 
 	void OnVehicleInput(CarWrapper car, void* params) {
@@ -473,6 +527,7 @@ private:
 		const CarWrapper localCar = gameWrapper->GetLocalCar();
 		if (localCar.memory_address == 0 || car.memory_address != localCar.memory_address)
 			return;
+		CheckAutoPlayStart(car);
 		if (speedNeedsApply_.load()) {
 			ApplySelectedSpeed();
 		} else if (++speedCheckCounter_ >= 30) {
@@ -617,6 +672,11 @@ private:
 	std::array<char, 128> shotName_{};
 	std::atomic<bool> breakOnInput_{true};
 	std::atomic<bool> breakArmed_{false};
+	std::atomic<bool> autoPlayNearStart_{false};
+	std::atomic<bool> autoPlayQueued_{false};
+	std::atomic<bool> autoPlayTriggered_{false};
+	std::atomic<float> autoPlayCarDistance_{75.0f};
+	std::atomic<float> autoPlayBallDistance_{75.0f};
 	std::atomic<float> playbackSpeed_{1.0f};
 	std::atomic<float> shotStartSpeed_{1.0f};
 	std::atomic<float> pendingSpeedValue_{1.0f};
