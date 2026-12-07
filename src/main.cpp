@@ -719,4 +719,4 @@ private:
 	bool hasBaseBallMaxSpeed_ = false;
 };
 
-BAKKESMOD_PLUGIN(RocketLeagueTAS, "Rocket League LAN TAS", "0.1.0", PLUGINTYPE_FREEPLAY)
+BAKKESMOD_PLUGIN(RocketLeagueTAS, "Rocket League LAN TAS", "0.2.0", PLUGINTYPE_FREEPLAY)
