@@ -11,10 +11,10 @@ BakkesMod:
 
 - `RocketLeagueTAS.dll` records and replays the local car's controller input,
   restores the recorded starting car and ball state, and saves named shots.
-- `RocketLeagueTASLAN.dll` provides the in-progress built-in LAN host/join
-  controls, including arena, mode, bot difficulty, player slots, and direct
-  IP/port settings. This is an early implementation and still needs in-game
-  testing; Rocket Plugin is not intended to be a dependency.
+- `RocketLeagueTASLAN.dll` provides built-in LAN host/join controls, including
+  arena, mode, bot difficulty, player slots, and direct IP/port settings. It
+  also includes individually configurable bot profiles and a 2D loadout
+  preview; Rocket Plugin is not intended to be a dependency.
 
 ## Features
 
@@ -30,6 +30,10 @@ BakkesMod:
 - Host or join a basic LAN match from the separate RocketLeagueTASLAN settings
   entry. Friends outside your local network can join using the host's VPN IP;
   VPN setup remains external to the plugin.
+- Set a shared match bot difficulty and configure up to seven bot profiles with
+  names, teams, team/accent palette IDs, and equipable cosmetics from the local
+  item catalog, including painted items, finishes, banners, and goal effects.
+  The preview is a 2D loadout mockup rather than a live 3D car render.
 
 The plugin records car inputs only. It does not record or replay other players'
 inputs. These tools are intended for offline and LAN sessions with BakkesMod
@@ -69,12 +73,12 @@ a shot is queued for the next input frame and stored with that frame.
 
 ## Project status
 
-This is an early release. The built-in LAN host/join panel is being brought into
-the plugin bundle to avoid requiring Rocket Plugin, and its host settings,
-selected arena/mode, bot spawning, and joining still need in-game validation.
-Ball hit scaling and its saved TAS multiplier points should be verified in your
-LAN setup. Physics and timing can vary with map, game version, host, and match
-settings.
+The built-in LAN host/join panel avoids requiring Rocket Plugin. The project
+owner has confirmed the host flow works; the new per-bot appearance settings
+still need in-game validation because BakkesMod marks its bot-loadout setter as
+experimental. Ball hit scaling and its saved TAS multiplier points should be
+verified in your LAN setup. Physics and timing can vary with map, game version,
+host, and match settings.
 
 ## Copyright and reuse
 

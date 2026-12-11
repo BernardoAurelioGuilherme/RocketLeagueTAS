@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RocketLeagueTAS VERSION 0.1.0 LANGUAGES CXX)
+project(RocketLeagueTAS VERSION 0.2.0 LANGUAGES CXX)
 
 if(NOT MSVC)
 	message(FATAL_ERROR "BakkesMod's pluginsdk.lib uses the Microsoft C++ ABI. Build this plugin with MSVC (or an MSVC-compatible toolchain), not MinGW.")
